@@ -2,7 +2,7 @@
 
 ## Project Identity & Scope
 
-This repository (`TESA2026_Coffee`) contains **pre-camp speculation, domain research, architecture prototyping (`v1`–`v3`), early mock simulations, a traffic listener, and the Streamlit telemetry dashboard** prepared *before* the live **TESA Top Gun Rally 2026 (Track 3 — Autonomous Green Robusta Trading Agent)** camp API and rules were finalized.
+This repository (`TESA2026_Coffee_PreCamp`) contains **pre-camp speculation, domain research, architecture prototyping (`v1`–`v3`), early mock simulations, a traffic listener, and the Streamlit telemetry dashboard** prepared *before* the live **TESA Top Gun Rally 2026 (Track 3 — Autonomous Green Robusta Trading Agent)** camp API and rules were finalized.
 
 > **Important for AI assistants:** This repo is **NOT** the live competition trading agent. Code under `src/`, `dashboard/`, `listener/`, `scripts/`, and `analysis/` reflects early pre-camp prototypes and assumptions.
 
@@ -10,7 +10,7 @@ This repository (`TESA2026_Coffee`) contains **pre-camp speculation, domain rese
 
 Two separate Git repositories sit alongside this directory locally and are **ignored** in `.gitignore`:
 
-- **Competition Trading Agent (`Coffee-TESA-starter/`):** Based on `https://github.com/khthana/Coffee-TESA-starter` (`upstream` remote). This is Team 42's real Track 3 autonomous agent, fallback build (`fallback/`), calibrated offline simulator (`sim/`), match monitor (`tools/watch_match.py`), and sandbox API experiments (`notebooks/api-tests/`).
+- **Competition Trading Agent (`Coffee-TESA-starter/`):** Repository `https://github.com/vacation0629/TESA2026_Coffee_Agent` (based on `https://github.com/khthana/Coffee-TESA-starter`, `upstream` remote). This is Team 42's real Track 3 autonomous agent, fallback build (`fallback/`), calibrated offline simulator (`sim/`), match monitor (`tools/watch_match.py`), and sandbox API experiments (`notebooks/api-tests/`).
   - Read-only module overview in this repo: [`outputs/coffee-tesa-python-file-guide.md`](outputs/coffee-tesa-python-file-guide.md).
 - **Project Management Kit (`TGR2026-PM-Kit/`):** Based on `https://github.com/pmtgr2026-prog/TGR2026-PM-Kit`. Contains PM templates, daily plans, risk registers, and camp reports.
 

@@ -9,6 +9,7 @@ This repository contains the **pre-camp speculation, domain research, architectu
 Two related Git repositories live alongside this project during local development and are kept separate (ignored in this repo's `.gitignore`):
 
 1. **Competition Trading Agent (`Coffee-TESA-starter`)**
+   - Repository: https://github.com/vacation0629/TESA2026_Coffee_Agent
    - Upstream base: https://github.com/khthana/Coffee-TESA-starter
    - Contains the live Track 3 autonomous trading agent, fallback build, offline simulator (`sim/`), and sandbox API experiments (`notebooks/api-tests/`).
    - See [outputs/coffee-tesa-python-file-guide.md](outputs/coffee-tesa-python-file-guide.md) for a guide to its Python modules.
