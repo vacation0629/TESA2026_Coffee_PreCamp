@@ -5,6 +5,8 @@ __pycache__/
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -15,12 +17,26 @@ ENV/
 .idea/
 .DS_Store
 Thumbs.db
+~$*
+.ipynb_checkpoints/
 
 # Large binaries & downloads
 *.pdf
+handin.zip
 
 # Runtime Telemetry & Captured Logs
 logs/
+*.jsonl
+*.ndjson
 listener/logs/*.jsonl
 listener/logs/test_logs/
 !listener/logs/.gitkeep
+
+# Separate nested Git repositories
+Coffee-TESA-starter/
+TGR2026-PM-Kit/
+
+# Unstructured / temporary / archive artifacts
+_qa_report_preview/
+T42-archive/
+outputs/01a1ea58-f2ad-7871-9a95-dcfa96bb09cb/

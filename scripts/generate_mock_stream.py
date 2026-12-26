@@ -3,16 +3,11 @@ import os
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 
-def generate_mock_datastream():
-    target_dirs = [
-        Path("G:/Antigravity Projects/Coffee2026/logs/mock_stream_6rounds"),
-        Path("G:/Antigravity Projects/TESA2026_Coffee/logs/mock_stream_6rounds"),
-        Path("G:/Antigravity Projects/Coffee2026/listener/logs"),
-        Path("G:/Antigravity Projects/TESA2026_Coffee/listener/logs"),
-    ]
-    for d in target_dirs:
-        d.mkdir(parents=True, exist_ok=True)
+MOCK_ROUNDS = 6
+MOCK_ROUND_CAP = 3
 
+
+def mock_profiles():
     # 3 Coffee Types defined by physical parameters (Moisture, Process, Ripeness, Shape, Value)
     # Baseline values: 80, 100, 120 THB/kg
     lots_config = {
@@ -116,7 +111,21 @@ def generate_mock_datastream():
         },
     ]
 
-    total_rounds = 6
+    return lots_config, buyers_config
+
+
+def generate_mock_datastream():
+    target_dirs = [
+        Path("G:/Antigravity Projects/Coffee2026/logs/mock_stream_6rounds"),
+        Path("G:/Antigravity Projects/TESA2026_Coffee/logs/mock_stream_6rounds"),
+        Path("G:/Antigravity Projects/Coffee2026/listener/logs"),
+        Path("G:/Antigravity Projects/TESA2026_Coffee/listener/logs"),
+    ]
+    for d in target_dirs:
+        d.mkdir(parents=True, exist_ok=True)
+
+    lots_config, buyers_config = mock_profiles()
+    total_rounds = MOCK_ROUNDS
     remaining_sacks = {k: v["initial_sacks"] for k, v in lots_config.items()}
     records = []
     sniffer_records = []
@@ -241,7 +250,7 @@ def generate_mock_datastream():
                     "round": r,
                     "total_rounds": total_rounds,
                     "r_rem": r_rem,
-                    "q_max": 3,
+                    "q_max": MOCK_ROUND_CAP,
                     "cpr_t": cpr,
                     "slope_t": 0.04,
                     "cv_t": 0.08,

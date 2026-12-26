@@ -11,13 +11,17 @@ if str(ROOT_DIR) not in sys.path:
 import pandas as pd
 import streamlit as st
 
+from dashboard import v3_config
 from dashboard.components.entity_table import render_entity_table
 from dashboard.components.filter_bar import render_dimension_filters
 from dashboard.components.kpi_card import render_kpi_row
+from dashboard.components.practice_mode import render_practice
 from dashboard.components.quick_match import render_quick_match
 from dashboard.components.time_series_chart import render_trend_chart
 from dashboard.data_loader import discover_matches, load_dashboard_frames
 from dashboard.field_catalog import BUYER_GROUPS, LOT_GROUPS, Field, count, display_value
+from dashboard.planning import PlanningSnapshot
+from dashboard.recorded_market import frame_rows as _records
 
 VIEWS = ("Quick Match", "Coffee Lots", "Buyers", "Market", "Bids", "Audit")
 INDICATORS = {
@@ -32,10 +36,6 @@ PRIVATE_KEYS = {
     "token", "access_token", "refresh_token", "team_api_key", "api_key", "apikey", "x_api_key",
     "buyer_reserve_ceiling", "reserve_ceiling",
 }
-
-
-def _records(df: pd.DataFrame) -> list[dict[str, Any]]:
-    return df.astype(object).where(df.notna(), None).to_dict("records")
 
 
 def _at_round(df: pd.DataFrame, selected_round: int | None) -> pd.DataFrame:
@@ -146,7 +146,7 @@ def _render_audit(raw: pd.DataFrame) -> None:
     st.json(_redact({key: events[index][key] for key in ("payload", "request_payload", "response_payload") if events[index].get(key) is not None}))
 
 
-st.set_page_config(page_title="Robusta Market", layout="wide")
+st.set_page_config(page_title=f"Robusta Market v{v3_config.DASHBOARD_VERSION}", layout="wide")
 st.markdown(
     """
     <style>
@@ -175,11 +175,23 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-title, refresh_control = st.columns([4, 1])
+playing = st.query_params.get("mode") == "simulation"
+title, mode_control, refresh_control = st.columns([3.5, 1.25, 1])
 with title:
-    st.title("Robusta Market")
+    st.title("Practice simulation" if playing else "Robusta Market")
+    st.caption(f"Dashboard v{v3_config.DASHBOARD_VERSION}")
+with mode_control:
+    label = "Back to recordings" if playing else "Play simulation"
+    if st.button(label, type="secondary" if playing else "primary", use_container_width=True):
+        if playing:
+            st.query_params.pop("mode", None)
+        else:
+            st.query_params["mode"] = "simulation"
+        st.rerun()
+live_refresh = False
 with refresh_control:
-    live_refresh = st.toggle("Live refresh", help="Read new capture events every five seconds.")
+    if not playing:
+        live_refresh = st.toggle("Live refresh", help="Read new capture events every five seconds.")
 
 
 @st.fragment(run_every=5 if live_refresh else None)
@@ -228,14 +240,16 @@ def _dashboard() -> None:
         st.caption(" · ".join(context))
 
     view = st.radio("View", VIEWS, horizontal=True, label_visibility="collapsed", key="view")
-    lot_rows = _records(_at_round(frames["lots_df"], selected_round))
-    buyer_rows = _records(_at_round(frames["buyers_df"], selected_round))
+    snapshot = (
+        v3_config.load_snapshot(frames, selected_round, quota)
+        if selected_round is not None else PlanningSnapshot([], [], 0)
+    )
     if view == "Quick Match":
-        render_quick_match(lot_rows, buyer_rows, quota, capture)
+        render_quick_match(snapshot, capture)
     elif view == "Coffee Lots":
-        _render_lots(lot_rows, capture)
+        _render_lots(snapshot.lots, capture)
     elif view == "Buyers":
-        _render_buyers(buyer_rows, capture)
+        _render_buyers(snapshot.buyers, capture)
     elif view == "Market" and selected_round is not None:
         _render_market(rounds, summary, selected_round)
     elif view == "Bids":
@@ -246,4 +260,7 @@ def _dashboard() -> None:
         st.info("No recorded rounds in this capture.")
 
 
-_dashboard()
+if playing:
+    render_practice()
+else:
+    _dashboard()

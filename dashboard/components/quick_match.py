@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from html import escape
 from textwrap import wrap
 from typing import Any
@@ -9,9 +10,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard.components.kpi_card import render_kpi_row
+from dashboard import v3_config
+from dashboard.components.bid_plans import price_columns, render_plan_choices
 from dashboard.field_catalog import count
-from dashboard.matching import Allocation, Match, allocate_sacks, filter_matches, requirement_summary
+from dashboard.matching import Allocation, Match, requirement_summary
+from dashboard.planning import Candidate, PlanningSnapshot
 
 _COLORS = ("#277363", "#ad713f", "#526e9a", "#866080", "#586c46", "#965451")
 _INK = "#243932"
@@ -38,7 +41,10 @@ def _style_chart(fig: go.Figure, height: int, **kwargs: Any) -> None:
     )
 
 
-def _render_matrix(matches: list[Match], allocations: list[Allocation], buyer_ids: list[str]) -> None:
+def _render_matrix(
+    matches: list[Match], allocations: list[Allocation], buyer_ids: list[str],
+    candidates: dict[tuple[str, str], Candidate],
+) -> None:
     lookup = {(match.buyer_id, match.lot_id): match for match in matches}
     lots = {match.lot_id: match for match in matches}
     lot_ids = list(lots)
@@ -48,10 +54,12 @@ def _render_matrix(matches: list[Match], allocations: list[Allocation], buyer_id
         buyer_states, buyer_labels, buyer_tooltips = [], [], []
         for lot_id in lot_ids:
             key = (buyer_id, lot_id)
-            match = lookup[key]
+            match = lookup.get(key)
             amount = assigned.get(key, 0)
             if amount:
                 state, label = 3, f"{amount} assigned"
+            elif match is None:
+                state, label = 0, "Excluded"
             elif match.eligible:
                 state, label = 2, "Match"
             elif match.stock == 0:
@@ -60,12 +68,16 @@ def _render_matrix(matches: list[Match], allocations: list[Allocation], buyer_id
                 state, label = 0, "Outside spec"
             else:
                 state, label = 1, "Check data"
-            detail = [
-                f"{escape(buyer_id)} · {escape(lot_id)}",
-                _value_text(match.value),
-                f"{match.passed}/{match.checked} filters met" if match.checked else label,
-                *(escape(reason) for reason in (*match.mismatches, *match.missing)),
-            ]
+            detail = [f"{escape(buyer_id)} · {escape(lot_id)}"]
+            if match is not None:
+                detail.extend([
+                    f"Lot reference · {_value_text(match.value)}",
+                    f"{match.passed}/{match.checked} filters met" if match.checked else label,
+                    *(escape(reason) for reason in (*match.mismatches, *match.missing)),
+                ])
+            candidate = candidates.get(key)
+            if candidate is not None and candidate.price is not None:
+                detail.append(f"Latest · {_value_text(candidate.price.thb_per_kg)} · {escape(candidate.price.source)}")
             buyer_states.append(state)
             buyer_labels.append(label)
             buyer_tooltips.append("<br>".join(detail))
@@ -96,7 +108,7 @@ def _render_matrix(matches: list[Match], allocations: list[Allocation], buyer_id
     fig.update_xaxes(
         side="top", tickmode="array", tickvals=lot_ids, tickangle=0, fixedrange=True, automargin=True,
         ticktext=[
-            f"{_short_id(lot_id)}<br>{_value_text(lots[lot_id].value)}"
+            f"{_short_id(lot_id)}<br>Ref. {_value_text(lots[lot_id].value)}"
             f"<br>{lots[lot_id].stock if lots[lot_id].stock is not None else '—'} sacks"
             for lot_id in lot_ids
         ],
@@ -159,14 +171,15 @@ def _render_allocation(allocations: list[Allocation], buyers: list[dict[str, Any
 def _match_table(rows: list[dict[str, Any]]) -> None:
     st.dataframe(
         pd.DataFrame(rows),
-        column_config={"Value (THB/kg)": st.column_config.NumberColumn(format="%.2f")},
+        column_config={name: st.column_config.NumberColumn(format="%.2f") for name in (
+            "Latest price (THB/kg)", "Lot reference (THB/kg)", "Spread (THB/kg)",
+        )},
         hide_index=True, use_container_width=True,
     )
 
 
-def render_quick_match(
-    lots: list[dict[str, Any]], buyers: list[dict[str, Any]], quota: int | None, scope: str
-) -> None:
+def render_quick_match(snapshot: PlanningSnapshot, scope: str) -> None:
+    lots, buyers, quota = snapshot.lots, snapshot.buyers, snapshot.round_cap
     if not lots or not buyers:
         st.info("Quick Match needs a round with inventory and buyer records.")
         return
@@ -202,45 +215,41 @@ def render_quick_match(
             for buyer in selected:
                 st.write(buyer["buyer_id"], requirement_summary(buyer))
 
-    matches = filter_matches(lots, selected)
-    candidates = [match for match in matches if match.eligible]
-    allocation = allocate_sacks(matches, selected, limit)
-    quantity = sum(row.sacks for row in allocation)
-    avg_value = (
-        sum(row.sacks * row.match.value for row in allocation) / quantity
-        if quantity and all(row.match.value is not None for row in allocation) else None
-    )
-    render_kpi_row([
-        {"label": "Eligible lots", "value": len({match.lot_id for match in candidates})},
-        {"label": "Suggested sacks / demand", "value": f"{quantity} / {demand}" if demand else f"{quantity} / —"},
-        {"label": "Avg. recorded value", "value": _value_text(avg_value) if avg_value is not None else "—",
-         "help": "Average THB/kg weighted by the suggested sack counts."},
-    ])
+    options = v3_config.plan_snapshot(replace(snapshot, buyers=selected, round_cap=limit))
+    chosen = render_plan_choices(options, f"capture_plans_{scope}", "View")
+    goal_key = f"capture_goal_{scope}"
+    if chosen:
+        st.session_state[goal_key] = chosen.goals[0]
+    elif options.plans:
+        goal = st.session_state.get(goal_key)
+        chosen = next((plan for plan in options.plans if goal in plan.goals), options.plans[0])
+    allocation = [Allocation(bid.candidate.match, bid.sacks) for bid in chosen.bids] if chosen else []
+
+    if chosen:
+        st.subheader(f"{chosen.goals[0]} · Suggested sacks by lot")
+        _match_table([
+            {"Buyer": bid.candidate.match.buyer_id, "Lot": bid.candidate.match.lot_id,
+             "Sacks": bid.sacks, **price_columns(bid.candidate)}
+            for bid in chosen.bids
+        ])
 
     matrix_column, allocation_column = st.columns([1.55, 1])
     with matrix_column:
         st.subheader("Buyer × lot matches")
-        _render_matrix(matches, allocation, buyer_ids)
+        if options.matches:
+            _render_matrix(options.matches, allocation, buyer_ids, options.candidates)
     with allocation_column:
         st.subheader("Suggested allocation")
         _render_allocation(allocation, selected)
 
     if any(buyer.get("demand_sacks") is None for buyer in selected):
         st.caption("A buyer with unrecorded demand can have eligible lots. Allocation requires a recorded sack count.")
-    if allocation:
-        st.subheader("Suggested sacks by lot")
-        _match_table([
-            {"Buyer": row.match.buyer_id, "Lot": row.match.lot_id, "Assign": row.sacks,
-             "Value (THB/kg)": row.match.value, "Value source": row.match.value_source or "Unavailable"}
-            for row in allocation
-        ])
-    if candidates:
+    if options.candidates:
         st.subheader("Eligible alternatives")
         _match_table([
-            {"Buyer": match.buyer_id, "Lot": match.lot_id, "Available": match.stock,
-             "Filters met": f"{match.passed}/{match.checked}" if match.checked else "Any",
-             "Value (THB/kg)": match.value, "Value source": match.value_source or "Unavailable"}
-            for match in candidates
+            {"Buyer": item.match.buyer_id, "Lot": item.match.lot_id, "Available": item.match.stock,
+             **price_columns(item)}
+            for item in options.candidates.values()
         ])
     else:
         st.info("No lots meet all recorded filters. Hover over the matrix for each reason.")

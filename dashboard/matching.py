@@ -119,36 +119,71 @@ def filter_matches(lots: list[dict[str, Any]], buyers: list[dict[str, Any]]) -> 
     return sorted(matches, key=lambda m: (value_order(m.value), m.lot_id, m.buyer_id))
 
 
-def allocate_sacks(
+def _allocation_graph(
     matches: list[Match], buyers: list[dict[str, Any]], sack_limit: int
-) -> list[Allocation]:
-    """Fill the most sacks, then prefer priced stock and minimize its logged unit value."""
+) -> tuple[nx.DiGraph, list[Match]]:
     demand = {buyer["buyer_id"]: count(buyer.get("demand_sacks")) or 0 for buyer in buyers}
     eligible = [match for match in matches if match.eligible and demand.get(match.buyer_id, 0) > 0]
-    if not eligible or sack_limit <= 0:
-        return []
-
-    recorded = {
-        match.lot_id: Decimal(str(match.value))
-        for match in eligible if match.value is not None
-    }
-    precision = max((max(0, -value.as_tuple().exponent) for value in recorded.values()), default=0)
-    values = {lot_id: int(value.scaleb(precision)) for lot_id, value in recorded.items()}
-    # One unknown value ranks after any possible change in the recorded values.
-    unknown_weight = max(values.values(), default=0) * sack_limit + 1
     graph = nx.DiGraph()
     graph.add_edge("source", "stock", capacity=sack_limit)
     for buyer_id, sacks in demand.items():
         graph.add_edge(("buyer", buyer_id), "sink", capacity=sacks)
     for match in eligible:
         lot = ("lot", match.lot_id)
-        graph.add_edge("stock", lot, capacity=match.stock, weight=values.get(match.lot_id, unknown_weight))
+        graph.add_edge("stock", lot, capacity=match.stock)
         graph.add_edge(lot, ("buyer", match.buyer_id), capacity=match.stock)
+    return graph, eligible
 
-    flow = nx.max_flow_min_cost(graph, "source", "sink")
+
+def _allocations(flow: dict, matches: list[Match]) -> list[Allocation]:
     allocations = []
-    for match in eligible:
+    for match in matches:
         sacks = flow[("lot", match.lot_id)][("buyer", match.buyer_id)]
         if sacks:
             allocations.append(Allocation(match, sacks))
     return allocations
+
+
+def _integer_weights(values: dict) -> dict:
+    precision = max((max(0, -value.as_tuple().exponent) for value in values.values()), default=0)
+    return {key: int(value.scaleb(precision)) for key, value in values.items()}
+
+
+def allocate_sacks(
+    matches: list[Match], buyers: list[dict[str, Any]], sack_limit: int
+) -> list[Allocation]:
+    """Fill the most sacks, then prefer priced stock and minimize its logged unit value."""
+    graph, eligible = _allocation_graph(matches, buyers, sack_limit)
+    if not eligible or sack_limit <= 0:
+        return []
+    values = _integer_weights({
+        match.lot_id: Decimal(str(match.value))
+        for match in eligible if match.value is not None
+    })
+    # One unknown value ranks after any possible change in the recorded values.
+    unknown_weight = max(values.values(), default=0) * sack_limit + 1
+    for match in eligible:
+        graph["stock"][("lot", match.lot_id)]["weight"] = values.get(match.lot_id, unknown_weight)
+    return _allocations(nx.max_flow_min_cost(graph, "source", "sink"), eligible)
+
+
+def maximize_allocation_value(
+    matches: list[Match],
+    buyers: list[dict[str, Any]],
+    sack_limit: int,
+    scores: dict[tuple[str, str], Decimal],
+) -> list[Allocation]:
+    """Choose the greatest sum of positive per-sack scores, breaking ties on volume."""
+    weights = _integer_weights({key: score for key, score in scores.items() if score > 0})
+    priced = [match for match in matches if (match.buyer_id, match.lot_id) in weights]
+    graph, eligible = _allocation_graph(priced, buyers, sack_limit)
+    if not eligible or sack_limit <= 0:
+        return []
+    graph.nodes["source"]["demand"] = -sack_limit
+    graph.nodes["sink"]["demand"] = sack_limit
+    # An unused sack of quota can flow directly to the sink.
+    graph.add_edge("stock", "sink", capacity=sack_limit, weight=0)
+    for match in eligible:
+        weight = weights[match.buyer_id, match.lot_id]
+        graph[("lot", match.lot_id)][("buyer", match.buyer_id)]["weight"] = -weight * (sack_limit + 1) - 1
+    return _allocations(nx.min_cost_flow(graph), eligible)

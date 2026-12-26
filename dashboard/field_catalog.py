@@ -65,6 +65,7 @@ LOT_GROUPS = {
     "Inventory": (
         Field("lot_id", "Lot ID", aliases=tuple(_LOT["lot_id"])),
         Field("remaining_sacks", "Available sacks", "count", tuple(_LOT["sacks"])),
+        Field("sack_weight_kg", "Sack weight", "number", ("kg_per_sack", "bag_weight_kg"), "kg"),
     ),
     "Valuation": (
         Field("lot_evaluated_value", "Evaluated value", "number", ("lot_evaluated_value", *_LOT["v_i"]), "THB/kg"),

@@ -14,7 +14,9 @@
 
 ---
 
-## Current dashboard and Quick Match
+## Dashboard v2 implementation notes
+
+For the current dashboard, use the [v3 guide](../v3/README.md). The notes below describe the v2 implementation.
 
 Run the dashboard from the repository root.
 
@@ -29,12 +31,18 @@ Matching uses all recorded requirements, including buyer moisture bounds and lot
 
 **Future pricing expansion.** Add the official valuation formula and any buyer price criteria when their fields and coefficients are confirmed. Recorded lot values currently provide the THB/kg ranking. A per-sack total requires a recorded sack weight.
 
+### Play the practice simulation
+
+Select **Play simulation** in the dashboard header. Load suggested bids for one or more buyers, edit the draft, and select **Send practice bids**. After settlement, review the fills and stock, then select **Next round**. **Pass round** settles a round with zero bids.
+
+The six-round game uses the mock profiles. The public demo price index moves up and down by round and scales suggested offers from the recorded lot reference. Buyer ceilings follow a separate demo schedule and appear in settlement results. The game tracks stock, outcomes, and margin in the browser session. **Back to recordings** opens the telemetry views.
+
 ---
 
 ## 0\. Local AI Execution Directive & System Overview
 
 **Instructions for Local AI Coding Assistant:**  
-Use the dashboard implementation described above for current work. Sections 2–6 preserve the original v2.5.0 blueprint.
+Use the [v3 guide](../v3/README.md) for current work. Sections 2–6 preserve the original v2.5.0 blueprint.
 
 * **Strict Polymorphism (Recyclable Components):** Never hardcode fixed customer names (e.g., `"B1".."B6"`) or fixed coffee grade labels (e.g., `"A"`, `"B"`, `"C"`, `"FINE_ROBUSTA"`). Every chart, KPI card row, filter bar, and table must accept dynamic grouping columns (`group_col: str`) and metric definitions (`metric_col: str`) discovered at runtime from the loaded telemetry logs.  
 * **Zero Coupling to Live Trading Loop:** The dashboard reads exclusively from disk (`logs/<match_id>/raw_events.jsonl`, `logs/<match_id>/state_snapshot.json`, and `logs/phase1_*.jsonl`) and never makes live `POST` calls to the market server.  
